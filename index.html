@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LINEFEED — turn photos into ascii art</title>
+<meta name="description" content="Feed a photo in, pull colored ascii art off the roller. Runs entirely in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --casing:#3c4245;
+    --casing-light:#4c5357;
+    --casing-dark:#282c2e;
+    --casing-groove: #23272a;
+    --paper:#ede7d3;
+    --paper-edge:#d9d0b4;
+    --ink:#221f1a;
+    --ink-soft:#5b574c;
+    --ribbon:#a8332b;
+    --ribbon-dim:#7c2620;
+    --lamp:#d9a441;
+    --text-hi:#ece8df;
+    --text-mid:#a8adaf;
+    --text-dim:#787f82;
+    --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --pixel: 'VT323', var(--mono);
+    --radius: 4px;
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    background:
+      repeating-linear-gradient(180deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px),
+      var(--casing);
+    color:var(--text-hi);
+    font-family:var(--mono);
+    -webkit-font-smoothing:antialiased;
+    min-height:100%;
+  }
+
+  a{ color:inherit; }
+
+  ::selection{ background:var(--ribbon); color:var(--paper); }
+
+  .app{
+    max-width:1180px;
+    margin:0 auto;
+    padding:22px 22px 40px;
+  }
+
+  /* ---------- topbar ---------- */
+  .topbar{
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-between;
+    gap:24px;
+    padding:14px 20px 20px;
+    border-bottom:1px solid var(--casing-dark);
+    margin-bottom:22px;
+    flex-wrap:wrap;
+  }
+  .brand{ display:flex; align-items:center; gap:12px; }
+  .lamp{
+    width:10px; height:10px; border-radius:50%;
+    background:var(--lamp);
+    box-shadow:0 0 6px 1px var(--lamp), 0 0 0 3px var(--casing-dark) inset;
+    animation:pulse 2.6s ease-in-out infinite;
+    flex:none;
+  }
+  @keyframes pulse{
+    0%,100%{ opacity:1; }
+    50%{ opacity:.45; }
+  }
+  .brand-text h1{
+    font-family:var(--pixel);
+    font-weight:400;
+    font-size:44px;
+    line-height:1;
+    letter-spacing:2px;
+    margin:0;
+    color:var(--text-hi);
+  }
+  .brand-text p{
+    margin:4px 0 0;
+    font-size:10.5px;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+  }
+  .topbar-note{
+    font-size:12.5px;
+    color:var(--text-mid);
+    max-width:280px;
+    text-align:right;
+    line-height:1.5;
+  }
+  @media (max-width:640px){
+    .topbar-note{ text-align:left; max-width:none; }
+  }
+
+  /* ---------- layout ---------- */
+  .workspace{
+    display:grid;
+    grid-template-columns:296px 1fr;
+    gap:20px;
+    align-items:start;
+  }
+  @media (max-width:860px){
+    .workspace{ grid-template-columns:1fr; }
+  }
+
+  /* ---------- control panel ---------- */
+  .panel{
+    background:linear-gradient(180deg, var(--casing-light), var(--casing));
+    border-radius:var(--radius);
+    border:1px solid var(--casing-dark);
+    box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 24px rgba(0,0,0,.25);
+    padding:18px 18px 20px;
+  }
+
+  .section{
+    padding:16px 0;
+    border-top:1px dashed var(--casing-dark);
+  }
+  .section:first-child{ border-top:none; padding-top:2px; }
+
+  .section-label{
+    font-size:10.5px;
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    color:var(--lamp);
+    margin:0 0 10px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .section-label::after{
+    content:"";
+    flex:1;
+    height:1px;
+    background:var(--casing-dark);
+  }
+
+  .hint{ font-size:11.5px; color:var(--text-dim); line-height:1.5; margin:8px 0 0; }
+
+  /* feed dropzone */
+  .dropzone{
+    border:1.5px dashed var(--casing-groove);
+    border-radius:3px;
+    padding:16px 12px;
+    text-align:center;
+    cursor:pointer;
+    background:var(--casing-dark);
+    transition:border-color .15s, background .15s;
+  }
+  .dropzone:hover, .dropzone.drag{
+    border-color:var(--lamp);
+    background:#30363a;
+  }
+  .dropzone svg{ width:22px; height:22px; stroke:var(--text-mid); margin-bottom:6px; }
+  .dropzone .ttl{ font-size:12.5px; color:var(--text-hi); }
+  .dropzone .sub{ font-size:10.5px; color:var(--text-dim); margin-top:2px; }
+  .filerow{
+    margin-top:10px;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    font-size:11px;
+    color:var(--text-mid);
+  }
+  .filerow .fname{ flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip-btn{
+    font-family:var(--mono);
+    font-size:10.5px;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--text-hi);
+    background:var(--casing-dark);
+    border:1px solid var(--casing-groove);
+    border-radius:2px;
+    padding:5px 9px;
+    cursor:pointer;
+  }
+  .chip-btn:hover{ border-color:var(--lamp); color:var(--lamp); }
+
+  /* resolution / LCD readout */
+  .readout-row{ display:flex; align-items:center; gap:10px; }
+  .lcd{
+    font-family:var(--mono);
+    font-weight:700;
+    font-size:13px;
+    color:var(--lamp);
+    background:var(--casing-groove);
+    border:1px solid #1c1f21;
+    border-radius:2px;
+    padding:4px 8px;
+    min-width:52px;
+    text-align:center;
+    text-shadow:0 0 6px rgba(217,164,65,.65);
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.6);
+  }
+  input[type=range]{
+    flex:1;
+    -webkit-appearance:none;
+    appearance:none;
+    height:4px;
+    border-radius:2px;
+    background:var(--casing-groove);
+    outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;
+    width:14px; height:14px;
+    border-radius:50%;
+    background:var(--lamp);
+    border:2px solid var(--casing-dark);
+    cursor:pointer;
+    margin-top:0;
+  }
+  input[type=range]::-moz-range-thumb{
+    width:14px; height:14px;
+    border-radius:50%;
+    background:var(--lamp);
+    border:2px solid var(--casing-dark);
+    cursor:pointer;
+  }
+
+  /* segmented button groups */
+  .seg{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:6px;
+  }
+  .seg-opt{
+    position:relative;
+    display:block;
+    cursor:pointer;
+  }
+  .seg-opt.wide{ grid-column:1 / -1; }
+  .seg-opt input{
+    position:absolute;
+    inset:0;
+    opacity:0;
+    margin:0;
+    cursor:pointer;
+  }
+  .seg-opt span{
+    display:block;
+    font-size:11px;
+    letter-spacing:.04em;
+    text-align:center;
+    padding:7px 4px;
+    border-radius:2px;
+    border:1px solid var(--casing-groove);
+    background:var(--casing-dark);
+    color:var(--text-mid);
+    user-select:none;
+    transition:background .12s, color .12s, border-color .12s;
+  }
+  .seg-opt input:checked + span{
+    background:var(--ribbon);
+    border-color:var(--ribbon);
+    color:var(--paper);
+  }
+  .seg-opt:hover span{ border-color:var(--lamp); }
+
+  .custom-charset{
+    margin-top:8px;
+    display:none;
+  }
+  .custom-charset.show{ display:block; }
+  .custom-charset input[type=text]{
+    width:100%;
+    font-family:var(--mono);
+    font-size:12px;
+    background:var(--casing-groove);
+    border:1px solid #1c1f21;
+    color:var(--text-hi);
+    border-radius:2px;
+    padding:7px 8px;
+    letter-spacing:.08em;
+  }
+  .custom-charset .hint{ margin-top:6px; }
+
+  /* rocker switch */
+  .switch-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-top:12px;
+  }
+  .switch-row .lbl{ font-size:11.5px; color:var(--text-mid); }
+  .rocker{ position:relative; width:38px; height:20px; flex:none; }
+  .rocker input{ position:absolute; opacity:0; width:100%; height:100%; margin:0; cursor:pointer; z-index:1; }
+  .rocker .track{
+    position:absolute; inset:0;
+    background:var(--casing-groove);
+    border:1px solid #1c1f21;
+    border-radius:10px;
+    transition:background .15s;
+  }
+  .rocker .thumb{
+    position:absolute; top:2px; left:2px;
+    width:14px; height:14px;
+    border-radius:50%;
+    background:var(--text-mid);
+    transition:transform .15s, background .15s;
+  }
+  .rocker input:checked ~ .track{ background:var(--ribbon-dim); }
+  .rocker input:checked ~ .thumb{ transform:translateX(18px); background:var(--lamp); }
+
+  /* output buttons */
+  .out-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:8px;
+  }
+  .out-btn{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:.05em;
+    text-transform:uppercase;
+    color:var(--text-hi);
+    background:var(--casing-dark);
+    border:1px solid var(--casing-groove);
+    border-radius:2px;
+    padding:9px 6px;
+    cursor:pointer;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:6px;
+    transition:border-color .12s, color .12s, background .12s;
+  }
+  .out-btn:hover{ border-color:var(--lamp); color:var(--lamp); }
+  .out-btn:active{ transform:translateY(1px); }
+  .out-btn.wide{ grid-column:1 / -1; background:var(--ribbon); border-color:var(--ribbon); color:var(--paper); }
+  .out-btn.wide:hover{ background:var(--ribbon-dim); border-color:var(--ribbon-dim); color:var(--paper); }
+
+  /* ---------- press / paper output ---------- */
+  .press{
+    position:relative;
+    background:linear-gradient(180deg, var(--casing-light), var(--casing));
+    border:1px solid var(--casing-dark);
+    border-radius:var(--radius);
+    padding:26px 30px;
+    min-height:420px;
+    box-shadow:0 1px 0 rgba(255,255,255,.04) inset, 0 10px 24px rgba(0,0,0,.25);
+    display:flex;
+    flex-direction:column;
+  }
+
+  .status-line{
+    display:flex;
+    justify-content:space-between;
+    font-size:10.5px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+    margin-bottom:12px;
+  }
+  .status-line span b{ color:var(--text-mid); font-weight:600; }
+
+  .paper-wrap{
+    position:relative;
+    flex:1;
+    overflow:auto;
+    border-radius:2px;
+  }
+
+  .paper{
+    position:relative;
+    background:var(--paper);
+    padding:18px 26px;
+    min-height:340px;
+    box-shadow:0 12px 26px rgba(0,0,0,.35);
+  }
+  .paper::before, .paper::after{
+    content:"";
+    position:absolute;
+    top:10px; bottom:10px;
+    width:12px;
+    background-image:radial-gradient(circle at 6px 6px, var(--casing-dark) 3.2px, transparent 3.6px);
+    background-size:12px 20px;
+    background-repeat:repeat-y;
+  }
+  .paper::before{ left:4px; }
+  .paper::after{ right:4px; }
+
+  .head{
+    position:absolute;
+    left:26px; right:26px;
+    top:18px;
+    height:2px;
+    background:var(--lamp);
+    box-shadow:0 0 8px 1px var(--lamp);
+    opacity:0;
+    pointer-events:none;
+  }
+  .paper.printing .head{
+    animation:headmove .55s steps(20) forwards;
+  }
+  @keyframes headmove{
+    from{ transform:translateY(0); opacity:1; }
+    to{ transform:translateY(var(--paper-h, 300px)); opacity:1; }
+  }
+
+  #output{
+    margin:0;
+    font-family:var(--mono);
+    font-size:9.5px;
+    line-height:9.5px;
+    letter-spacing:0;
+    white-space:pre;
+    color:var(--ink);
+  }
+  .paper.printing #output{
+    animation:reveal .55s steps(20) forwards;
+  }
+  @keyframes reveal{
+    from{ clip-path:inset(0 0 100% 0); }
+    to{ clip-path:inset(0 0 0% 0); }
+  }
+
+  .empty-caption{
+    margin-top:14px;
+    font-size:11px;
+    color:var(--ink-soft);
+    border-top:1px dashed var(--paper-edge);
+    padding-top:10px;
+  }
+
+  footer{
+    text-align:center;
+    margin-top:26px;
+    font-size:11px;
+    color:var(--text-dim);
+  }
+
+  @media (max-width:640px){
+    .app{ padding:14px 12px 30px; }
+    .brand-text h1{ font-size:34px; }
+    #output{ font-size:7.5px; line-height:7.5px; }
+    .press{ padding:20px 14px; }
+    .paper{ padding:16px 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="lamp" aria-hidden="true"></span>
+      <div class="brand-text">
+        <h1>LINEFEED</h1>
+        <p>ascii printer &nbsp;·&nbsp; model LF&#8209;1</p>
+      </div>
+    </div>
+    <p class="topbar-note">Feed a photo in, pull colored ascii art off the roller. Everything happens in your browser.</p>
+  </header>
+
+  <main class="workspace">
+
+    <!-- CONTROL PANEL -->
+    <aside class="panel">
+
+      <div class="section">
+        <p class="section-label">Feed</p>
+        <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose an image to feed">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M12 4l-4 4M12 4l4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <div class="ttl">Drop image or click to browse</div>
+          <div class="sub">JPG · PNG · WEBP — stays on your device</div>
+        </div>
+        <div class="filerow" id="fileRow" style="display:none;">
+          <span class="fname" id="fileName">—</span>
+          <button class="chip-btn" id="ejectBtn" type="button">Eject</button>
+        </div>
+        <input type="file" id="fileInput" accept="image/*" hidden>
+      </div>
+
+      <div class="section">
+        <p class="section-label">Resolution</p>
+        <div class="readout-row">
+          <input type="range" id="widthSlider" min="40" max="200" step="2" value="110">
+          <span class="lcd" id="widthReadout">110</span>
+        </div>
+        <p class="hint">Columns of characters across the roll. Higher = sharper, slower.</p>
+      </div>
+
+      <div class="section">
+        <p class="section-label">Type element</p>
+        <div class="seg" id="charsetSeg">
+          <label class="seg-opt"><input type="radio" name="charset" value="standard" checked><span>Standard</span></label>
+          <label class="seg-opt"><input type="radio" name="charset" value="detailed"><span>Detailed</span></label>
+          <label class="seg-opt"><input type="radio" name="charset" value="blocks"><span>Blocks</span></label>
+          <label class="seg-opt"><input type="radio" name="charset" value="custom"><span>Custom</span></label>
+        </div>
+        <div class="custom-charset" id="customCharsetWrap">
+          <input type="text" id="customCharsetInput" maxlength="24" placeholder="@%#*+=-:. " value="@%#*+=-:. ">
+          <p class="hint">Darkest character first, lightest last.</p>
+        </div>
+      </div>
+
+      <div class="section">
+        <p class="section-label">Ink</p>
+        <div class="seg">
+          <label class="seg-opt"><input type="radio" name="ink" value="color" checked><span>Full color</span></label>
+          <label class="seg-opt"><input type="radio" name="ink" value="ribbon"><span>Ribbon</span></label>
+          <label class="seg-opt wide"><input type="radio" name="ink" value="mono"><span>Mono</span></label>
+        </div>
+        <div class="switch-row">
+          <span class="lbl">Invert tone</span>
+          <label class="rocker">
+            <input type="checkbox" id="invertToggle">
+            <span class="track"></span>
+            <span class="thumb"></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="section">
+        <p class="section-label">Output</p>
+        <div class="out-grid">
+          <button class="out-btn" id="btnTxt" type="button">.txt</button>
+          <button class="out-btn" id="btnHtml" type="button">.html</button>
+          <button class="out-btn" id="btnPng" type="button">.png</button>
+          <button class="out-btn" id="btnCopy" type="button">Copy</button>
+          <button class="out-btn wide" id="btnPngWide" type="button">Download PNG</button>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- PAPER OUTPUT -->
+    <section class="press" id="press">
+      <div class="status-line">
+        <span>ROLL <b id="statCols">—</b> × <b id="statRows">—</b></span>
+        <span id="statMode">FULL COLOR · STANDARD</span>
+      </div>
+      <div class="paper-wrap">
+        <div class="paper" id="paper">
+          <div class="head" id="printHead" aria-hidden="true"></div>
+          <pre id="output"></pre>
+        </div>
+      </div>
+      <p class="empty-caption" id="emptyCaption">Sample test pattern shown — feed your own photo above to replace it.</p>
+    </section>
+
+  </main>
+
+  <footer>Runs entirely client-side — nothing you feed it ever leaves your machine.</footer>
+</div>
+
+<canvas id="workCanvas" hidden></canvas>
+
+<script>
+(function(){
+  "use strict";
+
+  var CHARSETS = {
+    standard: "@%#*+=-:. ",
+    detailed: "$@B%8&WM#*oahkbdpqwmZO0QLCJUYXzcvunxrjft/\\|()1{}[]?-_+~<>i!lI;:,\"^`'. ",
+    blocks: "\u2588\u2593\u2592\u2591 "
+  };
+
+  var state = {
+    cols: 110,
+    charsetKey: "standard",
+    customChars: "@%#*+=-:. ",
+    invert: false,
+    ink: "color",
+    source: null,      // drawable (Image or Canvas)
+    sourceW: 0,
+    sourceH: 0,
+    fileName: null,
+    grid: null         // last computed grid: {rows, cols, cells:[[{ch,r,g,b}]]}
+  };
+
+  var els = {
+    dropzone: document.getElementById('dropzone'),
+    fileInput: document.getElementById('fileInput'),
+    fileRow: document.getElementById('fileRow'),
+    fileName: document.getElementById('fileName'),
+    ejectBtn: document.getElementById('ejectBtn'),
+    widthSlider: document.getElementById('widthSlider'),
+    widthReadout: document.getElementById('widthReadout'),
+    customWrap: document.getElementById('customCharsetWrap'),
+    customInput: document.getElementById('customCharsetInput'),
+    invertToggle: document.getElementById('invertToggle'),
+    output: document.getElementById('output'),
+    paper: document.getElementById('paper'),
+    printHead: document.getElementById('printHead'),
+    statCols: document.getElementById('statCols'),
+    statRows: document.getElementById('statRows'),
+    statMode: document.getElementById('statMode'),
+    emptyCaption: document.getElementById('emptyCaption'),
+    btnTxt: document.getElementById('btnTxt'),
+    btnHtml: document.getElementById('btnHtml'),
+    btnPng: document.getElementById('btnPng'),
+    btnPngWide: document.getElementById('btnPngWide'),
+    btnCopy: document.getElementById('btnCopy')
+  };
+
+  var workCanvas = document.getElementById('workCanvas');
+
+  function escapeHtml(s){
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  function dims(source){
+    if (source instanceof HTMLCanvasElement) return [source.width, source.height];
+    return [source.naturalWidth, source.naturalHeight];
+  }
+
+  /* ---------------- test pattern (default sample) ---------------- */
+  function buildTestPattern(){
+    var w = 480, h = 360;
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var ctx = c.getContext('2d');
+
+    var bars = ["#a8332b", "#d9a441", "#3c4245", "#ede7d3", "#5b7a6b", "#4a5c78"];
+    var bw = w / bars.length;
+    for (var i=0;i<bars.length;i++){
+      ctx.fillStyle = bars[i];
+      ctx.fillRect(i*bw, 0, bw+1, h*0.55);
+    }
+
+    ctx.fillStyle = "#221f1a";
+    ctx.fillRect(0, h*0.55, w, h*0.45);
+
+    ctx.strokeStyle = "#ede7d3";
+    ctx.lineWidth = 2;
+    for (var r=30; r<220; r+=30){
+      ctx.beginPath();
+      ctx.arc(w*0.28, h*0.78, r, 0, Math.PI*2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = "#d9a441";
+    ctx.beginPath();
+    ctx.moveTo(w*0.72, h*0.62);
+    ctx.lineTo(w*0.96, h*0.62);
+    ctx.lineTo(w*0.84, h*0.94);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#ede7d3";
+    ctx.font = "700 22px monospace";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("LF-1 TEST PATTERN", 18, h*0.55 - 16);
+
+    return c;
+  }
+
+  /* ---------------- grid computation ---------------- */
+  function computeGrid(source, cols){
+    var d = dims(source);
+    var srcW = d[0], srcH = d[1];
+    if (!srcW || !srcH) return null;
+
+    var aspectCorrection = 0.5;
+    var rows = Math.max(1, Math.round(cols * (srcH / srcW) * aspectCorrection));
+
+    workCanvas.width = cols;
+    workCanvas.height = rows;
+    var ctx = workCanvas.getContext('2d', { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = true;
+    if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
+    ctx.clearRect(0,0,cols,rows);
+    ctx.drawImage(source, 0, 0, cols, rows);
+
+    var data = ctx.getImageData(0, 0, cols, rows).data;
+
+    var chars = state.charsetKey === 'custom' ? state.customChars : CHARSETS[state.charsetKey];
+    if (!chars || chars.length < 2) chars = CHARSETS.standard;
+    var ramp = state.invert ? chars.split('').reverse().join('') : chars;
+    var scale = ramp.length - 1;
+
+    var cellsRows = [];
+    for (var y=0; y<rows; y++){
+      var row = [];
+      for (var x=0; x<cols; x++){
+        var idx = (y*cols + x) * 4;
+        var r = data[idx], g = data[idx+1], b = data[idx+2], a = data[idx+3];
+        if (a < 8){ r=255; g=255; b=255; } // treat fully transparent as light
+        var bright = 0.299*r + 0.587*g + 0.114*b;
+        var ch = ramp[Math.min(scale, Math.floor(bright/255*scale))];
+
+        var color;
+        if (state.ink === 'mono'){
+          color = [0x22,0x1f,0x1a];
+        } else if (state.ink === 'ribbon'){
+          var t = bright/255; // 0 dark -> 1 light
+          var ink = [0x22,0x1f,0x1a], rib=[0xa8,0x33,0x2b];
+          color = [
+            Math.round(ink[0] + (rib[0]-ink[0])*t),
+            Math.round(ink[1] + (rib[1]-ink[1])*t),
+            Math.round(ink[2] + (rib[2]-ink[2])*t)
+          ];
+        } else {
+          color = [r,g,b];
+        }
+        row.push({ ch: ch, r: color[0], g: color[1], b: color[2] });
+      }
+      cellsRows.push(row);
+    }
+    return { rows: rows, cols: cols, cells: cellsRows };
+  }
+
+  /* ---------------- rendering ---------------- */
+  function gridToMarkup(grid){
+    var lines = [];
+    for (var y=0; y<grid.rows; y++){
+      var row = grid.cells[y];
+      var parts = [];
+      var runChar = "", runColor = null;
+      for (var x=0; x<row.length; x++){
+        var cell = row[x];
+        var color = 'rgb(' + cell.r + ',' + cell.g + ',' + cell.b + ')';
+        if (color === runColor){
+          runChar += cell.ch;
+        } else {
+          if (runColor !== null) parts.push('<span style="color:'+runColor+'">'+escapeHtml(runChar)+'</span>');
+          runChar = cell.ch;
+          runColor = color;
+        }
+      }
+      if (runColor !== null) parts.push('<span style="color:'+runColor+'">'+escapeHtml(runChar)+'</span>');
+      lines.push(parts.join(''));
+    }
+    return lines.join('\n');
+  }
+
+  function gridToPlainText(grid){
+    var lines = [];
+    for (var y=0; y<grid.rows; y++){
+      lines.push(grid.cells[y].map(function(c){ return c.ch; }).join(''));
+    }
+    return lines.join('\n');
+  }
+
+  function triggerPrintAnimation(){
+    els.paper.style.setProperty('--paper-h', els.output.scrollHeight + 'px');
+    els.paper.classList.remove('printing');
+    void els.paper.offsetWidth; // force reflow
+    els.paper.classList.add('printing');
+  }
+
+  var modeLabels = { color: 'FULL COLOR', ribbon: 'RIBBON', mono: 'MONO' };
+  var charsetLabels = { standard: 'STANDARD', detailed: 'DETAILED', blocks: 'BLOCKS', custom: 'CUSTOM' };
+
+  function render(){
+    var grid = computeGrid(state.source, state.cols);
+    if (!grid) return;
+    state.grid = grid;
+    els.output.innerHTML = gridToMarkup(grid);
+    els.statCols.textContent = grid.cols;
+    els.statRows.textContent = grid.rows;
+    els.statMode.textContent = modeLabels[state.ink] + ' · ' + charsetLabels[state.charsetKey];
+    triggerPrintAnimation();
+  }
+
+  var pendingFrame = null;
+  function scheduleRender(){
+    if (pendingFrame) cancelAnimationFrame(pendingFrame);
+    pendingFrame = requestAnimationFrame(function(){
+      pendingFrame = null;
+      render();
+    });
+  }
+
+  /* ---------------- image loading ---------------- */
+  function loadImageFile(file){
+    if (!file || file.type.indexOf('image/') !== 0) return;
+    var reader = new FileReader();
+    reader.onload = function(e){
+      var img = new Image();
+      img.onload = function(){
+        state.source = img;
+        state.fileName = file.name;
+        els.fileName.textContent = file.name;
+        els.fileRow.style.display = 'flex';
+        els.emptyCaption.textContent = 'Feeding: ' + file.name;
+        scheduleRender();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function ejectImage(){
+    state.source = buildTestPattern();
+    state.fileName = null;
+    els.fileRow.style.display = 'none';
+    els.emptyCaption.textContent = 'Sample test pattern shown — feed your own photo above to replace it.';
+    scheduleRender();
+  }
+
+  /* ---------------- wiring ---------------- */
+  els.dropzone.addEventListener('click', function(){ els.fileInput.click(); });
+  els.dropzone.addEventListener('keydown', function(e){
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els.fileInput.click(); }
+  });
+  els.fileInput.addEventListener('change', function(e){
+    if (e.target.files && e.target.files[0]) loadImageFile(e.target.files[0]);
+  });
+  ['dragenter','dragover'].forEach(function(ev){
+    els.dropzone.addEventListener(ev, function(e){
+      e.preventDefault(); e.stopPropagation();
+      els.dropzone.classList.add('drag');
+    });
+  });
+  ['dragleave','drop'].forEach(function(ev){
+    els.dropzone.addEventListener(ev, function(e){
+      e.preventDefault(); e.stopPropagation();
+      els.dropzone.classList.remove('drag');
+    });
+  });
+  els.dropzone.addEventListener('drop', function(e){
+    var f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadImageFile(f);
+  });
+  els.ejectBtn.addEventListener('click', ejectImage);
+
+  els.widthSlider.addEventListener('input', function(){
+    state.cols = parseInt(els.widthSlider.value, 10);
+    els.widthReadout.textContent = state.cols;
+    scheduleRender();
+  });
+
+  document.getElementById('charsetSeg').addEventListener('change', function(e){
+    var val = e.target.value;
+    state.charsetKey = val;
+    els.customWrap.classList.toggle('show', val === 'custom');
+    scheduleRender();
+  });
+  els.customInput.addEventListener('input', function(){
+    var v = els.customInput.value;
+    if (v.length >= 2){
+      state.customChars = v;
+      scheduleRender();
+    }
+  });
+
+  document.querySelectorAll('input[name="ink"]').forEach(function(r){
+    r.addEventListener('change', function(){
+      state.ink = r.value;
+      scheduleRender();
+    });
+  });
+
+  els.invertToggle.addEventListener('change', function(){
+    state.invert = els.invertToggle.checked;
+    scheduleRender();
+  });
+
+  /* ---------------- exports ---------------- */
+  function baseName(){
+    var n = state.fileName || 'linefeed-ascii';
+    return n.replace(/\.[^.]+$/, '');
+  }
+
+  function downloadBlob(blob, filename){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+  }
+
+  els.btnTxt.addEventListener('click', function(){
+    if (!state.grid) return;
+    var text = gridToPlainText(state.grid);
+    downloadBlob(new Blob([text], {type:'text/plain'}), baseName() + '.txt');
+  });
+
+  els.btnHtml.addEventListener('click', function(){
+    if (!state.grid) return;
+    var body = gridToMarkup(state.grid);
+    var doc = '<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>' + baseName() +
+      '</title><style>body{background:#ede7d3;margin:0;padding:24px;}pre{font-family:\'JetBrains Mono\',monospace;font-size:9px;line-height:9px;white-space:pre;margin:0;}</style></head>' +
+      '<body><pre>' + body + '</pre></body></html>';
+    downloadBlob(new Blob([doc], {type:'text/html'}), baseName() + '.html');
+  });
+
+  function renderPng(callback){
+    if (!state.grid) return;
+    var grid = state.grid;
+    document.fonts.ready.then(function(){
+      var fontSize = 12;
+      var font = fontSize + 'px "JetBrains Mono", monospace';
+      var measure = document.createElement('canvas').getContext('2d');
+      measure.font = font;
+      var charW = Math.ceil(measure.measureText('M').width) || Math.round(fontSize*0.6);
+      var lineH = Math.round(fontSize * 1.15);
+
+      var c = document.createElement('canvas');
+      c.width = charW * grid.cols;
+      c.height = lineH * grid.rows;
+      var ctx = c.getContext('2d');
+      ctx.fillStyle = '#ede7d3';
+      ctx.fillRect(0,0,c.width,c.height);
+      ctx.font = font;
+      ctx.textBaseline = 'top';
+
+      for (var y=0; y<grid.rows; y++){
+        var row = grid.cells[y];
+        for (var x=0; x<row.length; x++){
+          var cell = row[x];
+          if (cell.ch === ' ') continue;
+          ctx.fillStyle = 'rgb(' + cell.r + ',' + cell.g + ',' + cell.b + ')';
+          ctx.fillText(cell.ch, x*charW, y*lineH);
+        }
+      }
+      callback(c);
+    });
+  }
+
+  function handlePngDownload(){
+    renderPng(function(canvas){
+      canvas.toBlob(function(blob){
+        downloadBlob(blob, baseName() + '.png');
+      });
+    });
+  }
+  els.btnPng.addEventListener('click', handlePngDownload);
+  els.btnPngWide.addEventListener('click', handlePngDownload);
+
+  els.btnCopy.addEventListener('click', function(){
+    if (!state.grid) return;
+    var plain = gridToPlainText(state.grid);
+    var html = '<pre style="font-family:\'JetBrains Mono\',monospace;font-size:9px;line-height:9px;">' + gridToMarkup(state.grid) + '</pre>';
+    if (navigator.clipboard && window.ClipboardItem){
+      try{
+        var item = new ClipboardItem({
+          'text/plain': new Blob([plain], {type:'text/plain'}),
+          'text/html': new Blob([html], {type:'text/html'})
+        });
+        navigator.clipboard.write([item]).then(flashCopy, function(){
+          navigator.clipboard.writeText(plain).then(flashCopy);
+        });
+      } catch(err){
+        navigator.clipboard.writeText(plain).then(flashCopy);
+      }
+    } else if (navigator.clipboard){
+      navigator.clipboard.writeText(plain).then(flashCopy);
+    }
+  });
+
+  function flashCopy(){
+    var original = els.btnCopy.textContent;
+    els.btnCopy.textContent = 'Copied';
+    setTimeout(function(){ els.btnCopy.textContent = original; }, 1200);
+  }
+
+  /* ---------------- init ---------------- */
+  state.source = buildTestPattern();
+  scheduleRender();
+
+})();
+</script>
+</body>
+</html>
